@@ -14,4 +14,5 @@
     <string name="notification_permission_was_granted_text">Would you like to revoke this permission?</string>
     <string name="action_revoke_granted">Revoke</string>
     <string name="action_keep_granted">Keep granted</string>
+    <string name="toast_island_deactivated">Island is deactivated.</string>
 </resources>

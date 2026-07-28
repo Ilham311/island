@@ -9,7 +9,7 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.oasisfeng.android.util.Suppliers;
 import com.oasisfeng.island.IslandApplication;
 
-import java.util.function.Supplier;
+import com.oasisfeng.android.util.Supplier;
 
 
 /**
@@ -25,7 +25,7 @@ public abstract class CrashReport {
 	static void setProperty(final String key, final int value) { sSingleton.get().setCustomKey(key, value); }
 	static void setProperty(final String key, final boolean value) { sSingleton.get().setCustomKey(key, value); }
 
-	private static final Supplier<FirebaseCrashlytics> sSingleton = Suppliers.memoize(() -> {
+	private static final Supplier<FirebaseCrashlytics> sSingleton = Suppliers.<FirebaseCrashlytics>memoize(() -> {
 		FirebaseApp.initializeApp(IslandApplication.$());
 		final FirebaseCrashlytics crashlytics = FirebaseCrashlytics.getInstance();
 		crashlytics.setCrashlyticsCollectionEnabled(true/*BuildConfig.CRASHLYTICS_ENABLED*/);

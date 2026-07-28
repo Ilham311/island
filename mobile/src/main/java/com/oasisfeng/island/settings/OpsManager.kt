@@ -26,10 +26,10 @@ import kotlinx.coroutines.withContext
 @RequiresApi(P) class OpsManager(private val activity: Activity, private val permission: String, private val op: Int) {
 
 	internal fun startOpsManager(prompt: Int) = GlobalScope.launch(Dispatchers.Main) {
-		val progress = Dialogs.buildProgress(activity, R.string.prompt_appops_loading).indeterminate().onCancel { mCanceled = true }.start()
+		val progress = Dialogs.buildProgress(activity, R.string.prompt_appops_loading).indeterminate().start()
 		val apps = buildSortedAppList()
 		if (mCanceled) return@launch
-		progress.dismiss()
+		progress.cancel()
 		if (apps == null) return@launch
 		if (apps.isNotEmpty()) show(apps, prompt)
 		else Dialogs.buildAlert(activity, 0, R.string.prompt_appops_no_such_apps).setPositiveButton(R.string.action_done, null).show()
@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 		if (mCanceled) return@withContext null
 		apps.forEach {
 			val pkg = it.packageName; val app = it.applicationInfo
-			if (pkg !in entries && Apps.isInstalledInCurrentUser(app) && isUserAppOrUpdatedNonPrivilegeSystemApp(app)
+			if (pkg !in entries && (app.flags and ApplicationInfo.FLAG_INSTALLED) != 0 && isUserAppOrUpdatedNonPrivilegeSystemApp(app)
 					&& (pkg in mOpsRevokedPkgs || it.requestedPermissions?.contains(permission) == true)) {
 				if (mCanceled) return@withContext null
 				entries[pkg] = AppInfoWithOps(app, false) }}
@@ -91,7 +91,7 @@ import kotlinx.coroutines.withContext
 		val pkg: String = info.packageName
 		val mRevoked = mOpsRevokedPkgs.contains(pkg)
 
-		val mSystem = Apps.isSystem(info)
+		val mSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 	}
 
 	private val mAppsHelper = Apps.of(activity)
