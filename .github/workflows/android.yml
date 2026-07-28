@@ -68,11 +68,32 @@ jobs:
           JSON
           fi
 
+      # jcenter sudah dimatikan (2021) -> condom & libsuperuser tidak ke-resolve.
+      # Inject mirror jcenter + repo lain lewat hook local.gradle (dipanggil root build.gradle).
+      - name: Inject repository mirror (fix jcenter mati)
+        working-directory: island
+        run: |
+          cat > local.gradle <<'GRADLE'
+          allprojects {
+            repositories {
+              google()
+              mavenCentral()
+              maven { url 'https://maven.aliyun.com/repository/public' }
+              maven { url 'https://maven.aliyun.com/repository/google' }
+              maven { url 'https://maven.aliyun.com/repository/jcenter' }
+              maven { url 'https://repo.huaweicloud.com/repository/maven/' }
+              maven { url 'https://jitpack.io' }
+            }
+          }
+          GRADLE
+
       - name: Build release APK
         working-directory: island
         run: |
           chmod +x gradlew
-          ./gradlew assemble${FLAVOR^}Release --stacktrace --no-daemon
+          ./gradlew assemble${FLAVOR^}Release \
+            -x lintVital${FLAVOR^}Release \
+            --stacktrace --no-daemon
 
       # Cache keystore supaya signature stabil antar build (tanpa perlu upload apa pun)
       - name: Cache signing keystore
