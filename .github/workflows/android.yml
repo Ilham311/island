@@ -1,0 +1,147 @@
+name: Build & Release Island
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: "Product flavor (complete/engine/mobile/fileprovider)"
+        default: "complete"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      FLAVOR: ${{ github.event.inputs.flavor || 'complete' }}
+    steps:
+      - name: Checkout Island
+        uses: actions/checkout@v4
+        with:
+          path: island
+          fetch-depth: 0   # butuh full history + tags untuk changelog
+
+      - name: Checkout deagle (dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: oasisfeng/deagle
+          path: deagle
+          fetch-depth: 1
+
+      - name: Set up JDK 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'   # AGP 4.1.3 kompatibel dgn JDK 8/11
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Generate google-services.json (otomatis)
+        working-directory: island
+        run: |
+          if [ ! -f assembly/google-services.json ]; then
+            echo "Membuat placeholder google-services.json..."
+            cat > assembly/google-services.json <<'JSON'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "island-ci",
+              "storage_bucket": "island-ci.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": { "package_name": "com.oasisfeng.island" }
+                },
+                "oauth_client": [],
+                "api_key": [ { "current_key": "AIzaSyDummyKeyDummyKeyDummyKeyDummyKey000" } ],
+                "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
+          fi
+
+      - name: Build release APK
+        working-directory: island
+        run: |
+          chmod +x gradlew
+          ./gradlew assemble${FLAVOR^}Release --stacktrace --no-daemon
+
+      # Cache keystore supaya signature stabil antar build (tanpa perlu upload apa pun)
+      - name: Cache signing keystore
+        uses: actions/cache@v4
+        with:
+          path: island/release.keystore
+          key: island-release-keystore-v1
+
+      - name: Generate keystore otomatis (kalau belum ada)
+        working-directory: island
+        run: |
+          if [ ! -f release.keystore ]; then
+            echo "Membuat keystore otomatis..."
+            keytool -genkeypair -v \
+              -keystore release.keystore \
+              -alias island \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Island CI, OU=CI, O=Island, L=NA, ST=NA, C=NA"
+          else
+            echo "Keystore ditemukan di cache, dipakai ulang."
+          fi
+
+      - name: Zipalign & sign APK
+        working-directory: island
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          echo "Build-tools: $BUILD_TOOLS"
+          UNSIGNED=$(find "assembly/build/outputs/apk/${FLAVOR}/release" -name "*.apk" | head -n1)
+          echo "APK unsigned: $UNSIGNED"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$UNSIGNED" aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks release.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias island \
+            --key-pass pass:android \
+            --out "island-${FLAVOR}-release.apk" aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose "island-${FLAVOR}-release.apk"
+
+      - name: Generate tag & changelog
+        id: meta
+        working-directory: island
+        run: |
+          TAG="v$(date +%Y.%m.%d)-${{ github.run_number }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          {
+            echo "## Perubahan"
+            if [ -n "$PREV_TAG" ]; then
+              echo "_Sejak \`$PREV_TAG\`_"
+              git log "${PREV_TAG}"..HEAD --pretty=format:"- %s (%h)"
+            else
+              git log --pretty=format:"- %s (%h)"
+            fi
+          } > CHANGELOG.md
+          cat CHANGELOG.md
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: island-${{ env.FLAVOR }}-release
+          path: island/island-${{ env.FLAVOR }}-release.apk
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Island ${{ steps.meta.outputs.tag }}
+          body_path: island/CHANGELOG.md
+          files: island/island-${{ env.FLAVOR }}-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
