@@ -1,0 +1,131 @@
+name: Build and Release APK
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Checkout submodule
+        run: |
+          mkdir -p ../deagle
+          git clone https://github.com/oasisfeng/deagle ../deagle
+
+      - name: Set up JDK 11
+        uses: actions/setup-java@v4
+        with:
+          java-version: '11'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Create local.gradle with Aliyun mirrors and Auto-Signing
+        run: |
+          cat << 'INNER_EOF' > local.gradle
+          allprojects {
+              repositories {
+                  maven { url 'https://maven.aliyun.com/repository/jcenter' }
+                  maven { url 'https://maven.aliyun.com/repository/google' }
+                  mavenCentral()
+              }
+          }
+          buildscript {
+              repositories {
+                  maven { url 'https://maven.aliyun.com/repository/jcenter' }
+                  maven { url 'https://maven.aliyun.com/repository/google' }
+                  mavenCentral()
+              }
+          }
+
+          project(':assembly') {
+              android {
+                  signingConfigs {
+                      release {
+                          storeFile file("auto-key.jks")
+                          storePassword "password"
+                          keyAlias "auto-alias"
+                          keyPassword "password"
+                      }
+                  }
+                  buildTypes {
+                      release {
+                          signingConfig signingConfigs.release
+                      }
+                  }
+              }
+          }
+          INNER_EOF
+
+      - name: Create Dummy google-services.json
+        run: |
+          cat << 'INNER_EOF' > assembly/google-services.json
+          {
+            "project_info": {
+              "project_number": "123456789",
+              "firebase_url": "https://dummy.firebaseio.com",
+              "project_id": "dummy-id",
+              "storage_bucket": "dummy-id.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:123456789:android:123456789",
+                  "android_client_info": {
+                    "package_name": "com.oasisfeng.island"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "123456789-dummy.apps.googleusercontent.com",
+                    "client_type": 1,
+                    "android_info": {
+                      "package_name": "com.oasisfeng.island",
+                      "certificate_hash": "dummyhash"
+                    }
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "dummy_api_key"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          INNER_EOF
+
+      - name: Generate Auto Keystore
+        run: |
+          keytool -genkey -v -keystore assembly/auto-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias auto-alias -dname "CN=Auto, OU=Auto, O=Auto, L=Auto, ST=Auto, C=US" -storepass password -keypass password
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build APK (Release)
+        run: ./gradlew assembleCompleteRelease -x lintVitalCompleteRelease
+
+      - name: Sign APK (Zipalign + Apksigner are handled by AGP automatically when signing block is present)
+        run: |
+          mv assembly/build/outputs/apk/complete/release/assembly-complete-release.apk assembly/build/outputs/apk/complete/release/island-release.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "release-v${{ github.run_number }}"
+          name: "Release v${{ github.run_number }}"
+          generate_release_notes: true
+          files: assembly/build/outputs/apk/complete/release/island-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
