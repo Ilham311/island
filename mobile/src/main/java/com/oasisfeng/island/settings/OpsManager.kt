@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 		if (mCanceled) return@withContext null
 		apps.forEach {
 			val pkg = it.packageName; val app = it.applicationInfo
-			if (pkg !in entries && Apps.isInstalledInCurrentUser(app) && isUserAppOrUpdatedNonPrivilegeSystemApp(app)
+			if (pkg !in entries && (app.flags and ApplicationInfo.FLAG_INSTALLED) != 0 && isUserAppOrUpdatedNonPrivilegeSystemApp(app)
 					&& (pkg in mOpsRevokedPkgs || it.requestedPermissions?.contains(permission) == true)) {
 				if (mCanceled) return@withContext null
 				entries[pkg] = AppInfoWithOps(app, false) }}
@@ -91,7 +91,7 @@ import kotlinx.coroutines.withContext
 		val pkg: String = info.packageName
 		val mRevoked = mOpsRevokedPkgs.contains(pkg)
 
-		val mSystem = Apps.isSystem(info)
+		val mSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
 	}
 
 	private val mAppsHelper = Apps.of(activity)
